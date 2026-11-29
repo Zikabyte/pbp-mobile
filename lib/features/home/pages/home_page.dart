@@ -240,6 +240,8 @@ class ItemCard extends StatelessWidget {
               ),
             );
           } else if (item.name == "Tambah Pengalaman") {
+            final loggedIn = await ensureLoggedIn(context);
+            if (!context.mounted || !loggedIn) return;
             Navigator.push(
               context,
               MaterialPageRoute(builder: (context) => ExperienceFormPage()),

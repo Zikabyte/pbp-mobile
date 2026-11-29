@@ -92,7 +92,9 @@ class LeftDrawer extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.work_outline),
             title: const Text('Add Experience'),
-            onTap: () {
+            onTap: () async {
+              final loggedIn = await ensureLoggedIn(context);
+              if (!context.mounted || !loggedIn) return;
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (context) => ExperienceFormPage()),
