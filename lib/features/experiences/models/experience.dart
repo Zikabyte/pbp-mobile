@@ -33,4 +33,17 @@ class Experience {
   final bool? isOngoing;
 
   Map<String, dynamic> toJson() => _$ExperienceToJson(this);
+
+  static const Map<String, String> categoryLabels = {
+    'internship': 'Internship',
+    'research': 'Research',
+    'volunteer': 'Volunteer',
+    'part-time': 'Part-Time',
+    'full-time': 'Full-Time',
+    'freelance': 'Freelance',
+  };
+
+  String get categoryLabel => categoryLabels[category] ?? category;
+
+  bool get isCurrentlyOngoing => isOngoing ?? endedAt == null;
 }
