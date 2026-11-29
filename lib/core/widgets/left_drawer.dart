@@ -4,6 +4,7 @@ import 'package:portfolio_mobile/core/themes/base_colors.dart';
 import 'package:portfolio_mobile/core/widgets/auth_guard.dart';
 import 'package:portfolio_mobile/features/auth/pages/login_page.dart';
 import 'package:portfolio_mobile/features/experiences/pages/experience_form.dart';
+import 'package:portfolio_mobile/features/experiences/pages/experience_list_page.dart';
 import 'package:portfolio_mobile/features/projects/pages/project_form.dart';
 import 'package:portfolio_mobile/features/projects/pages/project_list_page.dart';
 import 'package:provider/provider.dart';
@@ -77,9 +78,23 @@ class LeftDrawer extends StatelessWidget {
             },
           ),
           ListTile(
+            leading: const Icon(Icons.work_history_outlined),
+            title: const Text('View Experiences'),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const ExperienceListPage(),
+                ),
+              );
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.work_outline),
             title: const Text('Add Experience'),
-            onTap: () {
+            onTap: () async {
+              final loggedIn = await ensureLoggedIn(context);
+              if (!context.mounted || !loggedIn) return;
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (context) => ExperienceFormPage()),

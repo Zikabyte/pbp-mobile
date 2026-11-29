@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:portfolio_mobile/features/auth/pages/login_page.dart';
 import 'package:portfolio_mobile/features/experiences/pages/experience_form.dart';
+import 'package:portfolio_mobile/features/experiences/pages/experience_list_page.dart';
 import 'package:portfolio_mobile/features/home/pages/home_page.dart';
 import 'package:portfolio_mobile/features/projects/pages/project_form.dart';
 import 'package:portfolio_mobile/features/projects/pages/project_list_page.dart';
@@ -36,6 +37,7 @@ void main() {
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('View Projects'), findsOneWidget);
       expect(find.text('Add Project'), findsOneWidget);
+      expect(find.text('View Experiences'), findsOneWidget);
       expect(find.text('Add Experience'), findsOneWidget);
       // Not logged in by default: shows "Login", not "Logout".
       expect(inDrawer('Login'), findsOneWidget);
@@ -83,10 +85,37 @@ void main() {
       },
     );
 
-    testWidgets('tapping "Add Experience" navigates to ExperienceFormPage', (
+    testWidgets('tapping "View Experiences" navigates to ExperienceListPage', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(wrapWithProviders(MyHomePage()));
+
+      await openDrawer(tester);
+      await tester.tap(find.text('View Experiences'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ExperienceListPage), findsOneWidget);
+    });
+
+    testWidgets(
+      'tapping "Add Experience" while logged out redirects to LoginPage',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(wrapWithProviders(MyHomePage()));
+
+        await openDrawer(tester);
+        await tester.tap(find.text('Add Experience'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LoginPage), findsOneWidget);
+        expect(find.byType(ExperienceFormPage), findsNothing);
+      },
+    );
+
+    testWidgets('tapping "Add Experience" while logged in navigates to '
+        'ExperienceFormPage', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        wrapWithProviders(MyHomePage(), initialToken: 'test-token'),
+      );
 
       await openDrawer(tester);
       await tester.tap(find.text('Add Experience'));
