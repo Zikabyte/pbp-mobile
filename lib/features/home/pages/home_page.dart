@@ -7,6 +7,7 @@ import 'package:portfolio_mobile/features/auth/pages/login_page.dart';
 import 'package:portfolio_mobile/features/home/widgets/info_card.dart';
 import 'package:portfolio_mobile/core/widgets/left_drawer.dart';
 import 'package:portfolio_mobile/features/experiences/pages/experience_form.dart';
+import 'package:portfolio_mobile/features/experiences/pages/experience_list_page.dart';
 import 'package:portfolio_mobile/features/projects/pages/project_form.dart';
 import 'package:portfolio_mobile/features/projects/pages/project_list_page.dart';
 import 'package:provider/provider.dart';
@@ -29,6 +30,11 @@ class MyHomePage extends StatelessWidget {
         'Tambah Proyek',
         Icons.add_circle_rounded,
         BaseColors.secondary500,
+      ),
+      ItemHomepage(
+        'Lihat Pengalaman',
+        Icons.work_history_rounded,
+        BaseColors.primary700,
       ),
       ItemHomepage('Tambah Pengalaman', Icons.work_rounded, BaseColors.warning),
       isLoggedIn
@@ -225,6 +231,13 @@ class ItemCard extends StatelessWidget {
             Navigator.push(
               context,
               MaterialPageRoute(builder: (context) => ProjectFormPage()),
+            );
+          } else if (item.name == "Lihat Pengalaman") {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const ExperienceListPage(),
+              ),
             );
           } else if (item.name == "Tambah Pengalaman") {
             Navigator.push(
