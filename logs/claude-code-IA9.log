@@ -1,0 +1,1741 @@
+Tolong perbaharui file testnya dong
+Oke, aku terapkan ulang perbaikan test yang sebelumnya sudah terverifikasi lolos.
+
+Write c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\test\experience_form_test.dart
+275 lines
+// Widget tests for ExperienceFormPage: field rendering, validation, the
+// login guard on submit, the optional "ended at" date picker, and a
+// successful create flow against a fake backend.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:portfolio_mobile/features/auth/pages/login_page.dart';
+import 'package:portfolio_mobile/features/experiences/pages/experience_form.dart';
+import 'package:portfolio_mobile/features/experiences/pages/experience_list_page.dart';
+
+import 'test_helpers.dart';
+
+void main() {
+  Future<void> pumpForm(
+    WidgetTester tester, {
+    http.Client? client,
+    String? initialToken,
+  }) async {
+    await tester.pumpWidget(
+      wrapWithProviders(
+        const ExperienceFormPage(),
+        client: client,
+        initialToken: initialToken,
+      ),
+    );
+  }
+
+  group('ExperienceFormPage', () {
+    testWidgets('renders all fields with the default category selected', (
+      WidgetTester tester,
+    ) async {
+      await pumpForm(tester);
+
+      expect(find.text('Add Experience Form'), findsOneWidget);
+      // The label and hint text are identical for these two fields, so
+      // both the floating label and the hint render the same string.
+      expect(find.text('Judul Pengalaman'), findsAtLeastNWidgets(1));
+      expect(find.text('Deskripsi Pengalaman'), findsAtLeastNWidgets(1));
+      expect(find.text('Kategori Pengalaman'), findsOneWidget);
+      expect(find.text('Tautan Thumbnail'), findsOneWidget);
+      expect(find.text('Full-Time'), findsOneWidget);
+      expect(find.text('Masih berlangsung'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Save'), findsOneWidget);
+    });
+
+    testWidgets('shows validation errors when required fields are empty', (
+      WidgetTester tester,
+    ) async {
+      await pumpForm(tester);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+      await tester.pump();
+
+      expect(find.text('Judul pengalaman tidak boleh kosong!'), findsOneWidget);
+      expect(
+        find.text('Deskripsi pengalaman tidak boleh kosong!'),
+        findsOneWidget,
+      );
+      // No success dialog should appear.
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('rejects an invalid thumbnail URL', (
+      WidgetTester tester,
+    ) async {
+      await pumpForm(tester);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
+        'Software Engineer Intern',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Deskripsi Pengalaman').first,
+        'Worked on the mobile app.',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Tautan Thumbnail'),
+        'not-a-valid-url',
+      );
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+      await tester.pump();
+
+      expect(
+        find.text('Tautan thumbnail harus berupa URL yang valid!'),
+        findsOneWidget,
+      );
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('redirects to LoginPage when not authenticated', (
+      WidgetTester tester,
+    ) async {
+      await pumpForm(tester);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
+        'Software Engineer Intern',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Deskripsi Pengalaman').first,
+        'Worked on the mobile app.',
+      );
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPage), findsOneWidget);
+    });
+
+    testWidgets(
+      'submits successfully when logged in and shows a summary dialog, '
+      'then allows adding another',
+      (WidgetTester tester) async {
+        final client = MockClient((request) async {
+          if (request.method == 'POST') {
+            return http.Response(
+              '{"id": "uuid-1", "title": "Software Engineer Intern", '
+              '"description": "Worked on the mobile app.", '
+              '"category": "full-time", '
+              '"thumbnail": "https://example.com/thumbnail.png", '
+              '"started_at": "2024-01-01", "ended_at": null, '
+              '"is_ongoing": true}',
+              201,
+            );
+          }
+          return http.Response('[]', 200);
+        });
+
+        await pumpForm(tester, client: client, initialToken: 'test-token');
+
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
+          'Software Engineer Intern',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Deskripsi Pengalaman').first,
+          'Worked on the mobile app.',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Tautan Thumbnail'),
+          'https://example.com/thumbnail.png',
+        );
+
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pengalaman berhasil ditambahkan!'), findsOneWidget);
+        expect(find.text('Judul: Software Engineer Intern'), findsOneWidget);
+        expect(
+          find.text('Deskripsi: Worked on the mobile app.'),
+          findsOneWidget,
+        );
+        expect(find.text('Kategori: Full-Time'), findsOneWidget);
+        expect(
+          find.text('Thumbnail: https://example.com/thumbnail.png'),
+          findsOneWidget,
+        );
+        expect(find.text('Status: Masih berlangsung'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(TextButton, 'Tambah Lagi'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'allows an empty thumbnail since it is optional, then navigates to '
+      'the experience list',
+      (WidgetTester tester) async {
+        final client = MockClient((request) async {
+          if (request.method == 'POST') {
+            return http.Response(
+              '{"id": "uuid-2", "title": "Research Assistant", '
+              '"description": "Helped with data analysis.", '
+              '"category": "full-time", "thumbnail": "", '
+              '"started_at": "2024-01-01", "ended_at": null, '
+              '"is_ongoing": true}',
+              201,
+            );
+          }
+          return http.Response('[]', 200);
+        });
+
+        await pumpForm(tester, client: client, initialToken: 'test-token');
+
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
+          'Research Assistant',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Deskripsi Pengalaman').first,
+          'Helped with data analysis.',
+        );
+
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pengalaman berhasil ditambahkan!'), findsOneWidget);
+        expect(find.text('Thumbnail: -'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(TextButton, 'Lihat Daftar'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ExperienceListPage), findsOneWidget);
+        expect(find.byType(ExperienceFormPage), findsNothing);
+      },
+    );
+
+    testWidgets('shows a SnackBar when the server rejects the request', (
+      WidgetTester tester,
+    ) async {
+      final client = MockClient((request) async {
+        if (request.method == 'POST') {
+          return http.Response('{"detail": "Forbidden"}', 403);
+        }
+        return http.Response('[]', 200);
+      });
+
+      await pumpForm(tester, client: client, initialToken: 'test-token');
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
+        'Software Engineer Intern',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Deskripsi Pengalaman').first,
+        'Worked on the mobile app.',
+      );
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Gagal menyimpan pengalaman (403)'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('picking an ended-at date shows it and allows clearing it', (
+      WidgetTester tester,
+    ) async {
+      await pumpForm(tester);
+
+      await tester.tap(find.text('Masih berlangsung'));
+      await tester.pumpAndSettle();
+
+      // The Material date picker dialog should now be open.
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      // A date has been picked, so "Masih berlangsung" text is gone
+      // and a clear icon button is shown instead of the calendar icon.
+      expect(find.text('Masih berlangsung'), findsNothing);
+      expect(find.byIcon(Icons.clear), findsOneWidget);
+      expect(find.byIcon(Icons.calendar_today), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.clear));
+      await tester.pump();
+
+      expect(find.text('Masih berlangsung'), findsOneWidget);
+      expect(find.byIcon(Icons.calendar_today), findsOneWidget);
+    });
+  });
+}
+Edit c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\test\left_drawer_test.dart
+Added 1 line
+Edit c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\test\left_drawer_test.dart
+Added 1 line
+Edit c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\test\left_drawer_test.dart
+Added 30 lines
+Sekarang verifikasi format, analyze, dan test.
+
+Bash Format, analyze, and run full test suite after restoring test fixes
+IN
+cd "c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile" && dart format test/ && flutter analyze && flutter test 2>&1 | tail -n 15
+
+OUT
+Formatted test\left_drawer_test.dart
+Formatted 9 files (1 changed) in 0.02 seconds.
+Analyzing portfolio_mobile...                                   
+No issues found! (ran in 2.2s)
+00:02 +24: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage redirects to LoginPage when not authenticated
+00:02 +25: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage redirects to LoginPage when not authenticated
+00:02 +26: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer tapping "Add Project" while logged in navigates to ProjectFormPage
+00:02 +27: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage submits successfully when logged in and shows a summary dialog, then allows adding another
+00:02 +28: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage submits successfully when logged in and shows a summary dialog, then allows adding another
+00:02 +29: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer tapping "View Experiences" navigates to ExperienceListPage
+00:02 +30: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage shows a SnackBar when the server rejects the request
+00:02 +31: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage allows an empty thumbnail since it is optional, then navigates to the experience list
+00:02 +32: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage allows an empty thumbnail since it is optional, then navigates to the experience list
+00:02 +33: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer tapping "Add Experience" while logged in navigates to ExperienceFormPage
+00:03 +34: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage shows a SnackBar when the server rejects the request
+00:03 +35: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer tapping "Home" from the experience form returns to MyHomePage
+00:03 +36: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage picking an ended-at date shows it and allows clearing it
+00:03 +37: C:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage picking an ended-at date shows it and allows clearing it
+00:03 +38: All tests passed!
+Sudah diperbaiki. Kedua file test (experience_form_test.dart dan left_drawer_test.dart) sudah balik ke versi yang auth-aware, sinkron dengan experience_form.dart/left_drawer.dart yang sudah kamu commit. flutter analyze bersih dan semua 38 test lolos lagi.
+Nah, untuk interface:
+1. login (masih simpel sekali)
+2. experience list dan detail (masih datar banget, dan thumbnail kok ga diperlihatkan?)
+3. project list (sama seperti 2)
+bisakah kamu percantik?
+Show less
+Compacted using a summary written while you were away · turn off with "idleCompaction": false in settings.json
+Mau aku percantik ketiganya sekaligus. Dulu cek dulu struktur file-filenya.
+
+Globpattern: "lib/features/**/*.dart"
+Found 13 files
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\auth\pages\login_page.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\experiences\pages\experience_list_page.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\experiences\pages\experience_detail_page.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\projects\pages\project_list_page.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\projects\pages\project_detail_page.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\core\themes\base_colors.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\projects\models\project.dart
+Globpattern: "lib/main.dart"
+Found 1 file
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\pubspec.yaml
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\main.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\app.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\core\themes\app_theme.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\home\pages\home_page.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\home\widgets\info_card.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\core\themes\font_theme.dart
+Globpattern: "test/*.dart"
+Found 11 files
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\test\login_page_test.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\test\project_list_page_test.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\experiences\models\experience.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\experiences\pages\experience_form.dart
+Read c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\test\test_helpers.dart
+Edit c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\experiences\models\experience.dart
+Added 13 lines
+Now the experience detail page, redesigned with a hero header, chips, and visible thumbnail/placeholder.
+
+Write c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\experiences\pages\experience_detail_page.dart
+194 lines
+import 'package:flutter/material.dart';
+import 'package:portfolio_mobile/core/themes/base_colors.dart';
+import 'package:portfolio_mobile/core/themes/font_theme.dart';
+import 'package:portfolio_mobile/features/experiences/models/experience.dart';
+
+String _formatDate(DateTime date) {
+  final day = date.day.toString().padLeft(2, '0');
+  final month = date.month.toString().padLeft(2, '0');
+  return '$day/$month/${date.year}';
+}
+
+class ExperienceDetailPage extends StatelessWidget {
+  const ExperienceDetailPage({required this.experience, super.key});
+
+  final Experience experience;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasThumbnail = experience.thumbnail.trim().isNotEmpty;
+    final isOngoing = experience.isCurrentlyOngoing;
+
+    return Scaffold(
+      backgroundColor: BaseColors.background,
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            backgroundColor: BaseColors.primary,
+            foregroundColor: Colors.white,
+            expandedHeight: 220,
+            pinned: true,
+            flexibleSpace: FlexibleSpaceBar(
+              background: hasThumbnail
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.network(
+                          experience.thumbnail,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) =>
+                              const _ThumbnailPlaceholder(),
+                        ),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black54],
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : const _ThumbnailPlaceholder(),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    experience.title,
+                    style: FontTheme.headlineLarge.copyWith(
+                      color: BaseColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        avatar: const Icon(
+                          Icons.sell_rounded,
+                          size: 18,
+                          color: BaseColors.primary700,
+                        ),
+                        label: Text('Category: ${experience.categoryLabel}'),
+                        backgroundColor: BaseColors.primary50,
+                        labelStyle: FontTheme.labelLarge.copyWith(
+                          color: BaseColors.primary700,
+                        ),
+                        side: BorderSide.none,
+                      ),
+                      Chip(
+                        avatar: Icon(
+                          isOngoing
+                              ? Icons.bolt_rounded
+                              : Icons.check_circle_rounded,
+                          size: 18,
+                          color: isOngoing
+                              ? BaseColors.secondary700
+                              : BaseColors.textSecondary,
+                        ),
+                        label: Text(
+                          isOngoing
+                              ? 'Status: Ongoing'
+                              : 'Status: Ended on ${_formatDate(experience.endedAt!)}',
+                        ),
+                        backgroundColor: isOngoing
+                            ? BaseColors.secondary50
+                            : BaseColors.border.withValues(alpha: 0.3),
+                        labelStyle: FontTheme.labelLarge.copyWith(
+                          color: isOngoing
+                              ? BaseColors.secondary700
+                              : BaseColors.textSecondary,
+                        ),
+                        side: BorderSide.none,
+                      ),
+                    ],
+                  ),
+                  if (experience.startedAt != null) ...[
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 16,
+                          color: BaseColors.textSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Started on: ${_formatDate(experience.startedAt!)}',
+                          style: FontTheme.bodyMedium.copyWith(
+                            color: BaseColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: BaseColors.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: BaseColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Description',
+                          style: FontTheme.titleMedium.copyWith(
+                            color: BaseColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          experience.description,
+                          style: FontTheme.bodyMedium.copyWith(
+                            color: BaseColors.textSecondary,
+                            height: 1.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThumbnailPlaceholder extends StatelessWidget {
+  const _ThumbnailPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [BaseColors.primary500, BaseColors.primary800],
+        ),
+      ),
+      child: const Center(
+        child: Icon(
+          Icons.work_history_rounded,
+          size: 64,
+          color: Colors.white70,
+        ),
+      ),
+    );
+  }
+}
+Write c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\experiences\pages\experience_list_page.dart
+332 lines
+import 'package:flutter/material.dart';
+import 'package:portfolio_mobile/core/services/api_client.dart';
+import 'package:portfolio_mobile/core/themes/base_colors.dart';
+import 'package:portfolio_mobile/core/themes/font_theme.dart';
+import 'package:portfolio_mobile/core/widgets/left_drawer.dart';
+import 'package:portfolio_mobile/features/experiences/models/experience.dart';
+import 'package:portfolio_mobile/features/experiences/pages/experience_detail_page.dart';
+import 'package:provider/provider.dart';
+
+class ExperienceListPage extends StatefulWidget {
+  const ExperienceListPage({super.key});
+
+  @override
+  State<ExperienceListPage> createState() => _ExperienceListPageState();
+}
+
+class _ExperienceListPageState extends State<ExperienceListPage> {
+  late Future<List<Experience>> _experiencesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _experiencesFuture = context.read<ApiClient>().getExperiences();
+  }
+
+  Future<void> _reload() async {
+    final future = context.read<ApiClient>().getExperiences();
+    setState(() {
+      _experiencesFuture = future;
+    });
+    await future;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: BaseColors.background,
+      appBar: AppBar(
+        title: const Text('Experiences', style: TextStyle(color: Colors.white)),
+        backgroundColor: BaseColors.primary,
+        foregroundColor: Colors.white,
+      ),
+      drawer: const LeftDrawer(),
+      body: FutureBuilder<List<Experience>>(
+        future: _experiencesFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: BaseColors.primary),
+            );
+          }
+
+          if (snapshot.hasError) {
+            return _ErrorState(
+              message: 'Failed to load experiences: ${snapshot.error}',
+              onRetry: _reload,
+            );
+          }
+
+          final experiences = snapshot.data ?? const <Experience>[];
+
+          if (experiences.isEmpty) {
+            return RefreshIndicator(
+              onRefresh: _reload,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: SizedBox(
+                  height: MediaQuery.of(context).size.height * 0.7,
+                  child: const _EmptyState(
+                    icon: Icons.work_history_outlined,
+                    message: 'No experiences found.',
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: _reload,
+            color: BaseColors.primary,
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+              itemCount: experiences.length,
+              itemBuilder: (context, index) {
+                final experience = experiences[index];
+                return _ExperienceCard(
+                  experience: experience,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            ExperienceDetailPage(experience: experience),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ExperienceCard extends StatelessWidget {
+  const _ExperienceCard({required this.experience, required this.onTap});
+
+  final Experience experience;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isOngoing = experience.isCurrentlyOngoing;
+
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      color: BaseColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: BaseColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Thumbnail(url: experience.thumbnail),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      experience.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: FontTheme.titleMedium.copyWith(
+                        color: BaseColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _Pill(
+                          label: experience.categoryLabel,
+                          color: BaseColors.primary700,
+                          background: BaseColors.primary50,
+                        ),
+                        _Pill(
+                          label: isOngoing ? 'Ongoing' : 'Ended',
+                          color: isOngoing
+                              ? BaseColors.secondary700
+                              : BaseColors.textSecondary,
+                          background: isOngoing
+                              ? BaseColors.secondary50
+                              : BaseColors.border.withValues(alpha: 0.3),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      experience.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: FontTheme.bodySmall.copyWith(
+                        color: BaseColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: BaseColors.textDisabled,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Thumbnail extends StatelessWidget {
+  const _Thumbnail({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasUrl = url.trim().isNotEmpty;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: 56,
+        height: 56,
+        color: BaseColors.primary50,
+        child: hasUrl
+            ? Image.network(
+                url,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    const _ThumbnailIcon(),
+              )
+            : const _ThumbnailIcon(),
+      ),
+    );
+  }
+}
+
+class _ThumbnailIcon extends StatelessWidget {
+  const _ThumbnailIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Icon(
+        Icons.work_history_rounded,
+        color: BaseColors.primary400,
+        size: 26,
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.label,
+    required this.color,
+    required this.background,
+  });
+
+  final String label;
+  final Color color;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: FontTheme.labelSmall.copyWith(color: color),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.icon, required this.message});
+
+  final IconData icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 56, color: BaseColors.textDisabled),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            style: FontTheme.bodyMedium.copyWith(
+              color: BaseColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.error_outline_rounded,
+              size: 48,
+              color: BaseColors.error,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: FontTheme.bodyMedium.copyWith(
+                color: BaseColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: BaseColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+Now the Project list page, mirroring the same visual upgrade (thumbnail avatar, tech-stack pill, nicer empty/error states):
+
+Write c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\projects\pages\project_list_page.dart
+315 lines
+import 'package:flutter/material.dart';
+import 'package:portfolio_mobile/core/services/api_client.dart';
+import 'package:portfolio_mobile/core/themes/base_colors.dart';
+import 'package:portfolio_mobile/core/themes/font_theme.dart';
+import 'package:portfolio_mobile/core/widgets/left_drawer.dart';
+import 'package:portfolio_mobile/features/projects/models/project.dart';
+import 'package:portfolio_mobile/features/projects/pages/project_detail_page.dart';
+import 'package:provider/provider.dart';
+
+class ProjectListPage extends StatefulWidget {
+  const ProjectListPage({super.key});
+
+  @override
+  State<ProjectListPage> createState() => _ProjectListPageState();
+}
+
+class _ProjectListPageState extends State<ProjectListPage> {
+  late Future<List<Project>> _projectsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _projectsFuture = context.read<ApiClient>().getProjects();
+  }
+
+  Future<void> _reload() async {
+    final future = context.read<ApiClient>().getProjects();
+    setState(() {
+      _projectsFuture = future;
+    });
+    await future;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: BaseColors.background,
+      appBar: AppBar(
+        title: const Text('Projects', style: TextStyle(color: Colors.white)),
+        backgroundColor: BaseColors.primary,
+        foregroundColor: Colors.white,
+      ),
+      drawer: const LeftDrawer(),
+      body: FutureBuilder<List<Project>>(
+        future: _projectsFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: BaseColors.primary),
+            );
+          }
+
+          if (snapshot.hasError) {
+            return _ErrorState(
+              message: 'Failed to load projects: ${snapshot.error}',
+              onRetry: _reload,
+            );
+          }
+
+          final projects = snapshot.data ?? const <Project>[];
+
+          if (projects.isEmpty) {
+            return RefreshIndicator(
+              onRefresh: _reload,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: SizedBox(
+                  height: MediaQuery.of(context).size.height * 0.7,
+                  child: const _EmptyState(
+                    icon: Icons.folder_open_rounded,
+                    message: 'No projects found.',
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: _reload,
+            color: BaseColors.primary,
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+              itemCount: projects.length,
+              itemBuilder: (context, index) {
+                final project = projects[index];
+                return _ProjectCard(
+                  project: project,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            ProjectDetailPage(project: project),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ProjectCard extends StatelessWidget {
+  const _ProjectCard({required this.project, required this.onTap});
+
+  final Project project;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      color: BaseColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: BaseColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Thumbnail(url: project.projectImageUrl),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      project.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: FontTheme.titleMedium.copyWith(
+                        color: BaseColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _Pill(
+                      label: project.techStack,
+                      color: BaseColors.primary700,
+                      background: BaseColors.primary50,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      project.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: FontTheme.bodySmall.copyWith(
+                        color: BaseColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: BaseColors.textDisabled,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Thumbnail extends StatelessWidget {
+  const _Thumbnail({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasUrl = url.trim().isNotEmpty;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: 56,
+        height: 56,
+        color: BaseColors.primary50,
+        child: hasUrl
+            ? Image.network(
+                url,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    const _ThumbnailIcon(),
+              )
+            : const _ThumbnailIcon(),
+      ),
+    );
+  }
+}
+
+class _ThumbnailIcon extends StatelessWidget {
+  const _ThumbnailIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Icon(
+        Icons.folder_rounded,
+        color: BaseColors.primary400,
+        size: 26,
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.label,
+    required this.color,
+    required this.background,
+  });
+
+  final String label;
+  final Color color;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: FontTheme.labelSmall.copyWith(color: color),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.icon, required this.message});
+
+  final IconData icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 56, color: BaseColors.textDisabled),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            style: FontTheme.bodyMedium.copyWith(
+              color: BaseColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.error_outline_rounded,
+              size: 48,
+              color: BaseColors.error,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: FontTheme.bodyMedium.copyWith(
+                color: BaseColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: BaseColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+Now the Project detail page, with the same hero/chip treatment plus a tappable "copy URL" row:
+
+Write c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\projects\pages\project_detail_page.dart
+186 lines
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:portfolio_mobile/core/themes/base_colors.dart';
+import 'package:portfolio_mobile/core/themes/font_theme.dart';
+import 'package:portfolio_mobile/features/projects/models/project.dart';
+
+class ProjectDetailPage extends StatelessWidget {
+  const ProjectDetailPage({required this.project, super.key});
+
+  final Project project;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasImage = project.projectImageUrl.trim().isNotEmpty;
+    final hasUrl = project.projectUrl.trim().isNotEmpty;
+
+    return Scaffold(
+      backgroundColor: BaseColors.background,
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            backgroundColor: BaseColors.primary,
+            foregroundColor: Colors.white,
+            expandedHeight: 220,
+            pinned: true,
+            flexibleSpace: FlexibleSpaceBar(
+              background: hasImage
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.network(
+                          project.projectImageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) =>
+                              const _ThumbnailPlaceholder(),
+                        ),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black54],
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : const _ThumbnailPlaceholder(),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    project.title,
+                    style: FontTheme.headlineLarge.copyWith(
+                      color: BaseColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Chip(
+                    avatar: const Icon(
+                      Icons.memory_rounded,
+                      size: 18,
+                      color: BaseColors.primary700,
+                    ),
+                    label: Text('Tech Stack: ${project.techStack}'),
+                    backgroundColor: BaseColors.primary50,
+                    labelStyle: FontTheme.labelLarge.copyWith(
+                      color: BaseColors.primary700,
+                    ),
+                    side: BorderSide.none,
+                  ),
+                  const SizedBox(height: 20),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: BaseColors.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: BaseColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Description',
+                          style: FontTheme.titleMedium.copyWith(
+                            color: BaseColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          project.description,
+                          style: FontTheme.bodyMedium.copyWith(
+                            color: BaseColors.textSecondary,
+                            height: 1.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (hasUrl) ...[
+                    const SizedBox(height: 16),
+                    Material(
+                      color: BaseColors.primary50,
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: project.projectUrl),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Project URL copied to clipboard',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.link_rounded,
+                                color: BaseColors.primary700,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'Project URL: ${project.projectUrl}',
+                                  style: FontTheme.bodyMedium.copyWith(
+                                    color: BaseColors.primary700,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const Icon(
+                                Icons.copy_rounded,
+                                size: 18,
+                                color: BaseColors.primary700,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThumbnailPlaceholder extends StatelessWidget {
+  const _ThumbnailPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [BaseColors.primary500, BaseColors.primary800],
+        ),
+      ),
+      child: const Center(
+        child: Icon(Icons.folder_rounded, size: 64, color: Colors.white70),
+      ),
+    );
+  }
+}
+Now the login page:
+
+Write c:\Users\mzida_yqzansz\Projects\academic\pbp\portfolio_mobile\lib\features\auth\pages\login_page.dart
+235 lines
+import 'package:flutter/material.dart';
+import 'package:portfolio_mobile/core/services/api_client.dart';
+import 'package:portfolio_mobile/core/services/auth_state.dart';
+import 'package:portfolio_mobile/core/themes/base_colors.dart';
+import 'package:portfolio_mobile/core/themes/font_theme.dart';
+import 'package:provider/provider.dart';
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+class _LoginPageState extends State<LoginPage> {
+  final _formKey = GlobalKey<FormState>();
+
+  String _username = '';
+  String _password = '';
+  bool _isSubmitting = false;
+  bool _obscurePassword = true;
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      await context.read<AuthState>().login(_username, _password);
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Login failed (${e.statusCode}): invalid credentials'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
+
+  InputDecoration _fieldDecoration({
+    required String label,
+    required IconData icon,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: label,
+      prefixIcon: Icon(icon, color: BaseColors.primary500),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: BaseColors.primary50,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: BaseColors.primary500, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: BaseColors.error),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: BaseColors.background,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        foregroundColor: BaseColors.textPrimary,
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 72,
+                      height: 72,
+                      decoration: const BoxDecoration(
+                        color: BaseColors.primary50,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.lock_person_rounded,
+                        size: 36,
+                        color: BaseColors.primary500,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Welcome Back',
+                    textAlign: TextAlign.center,
+                    style: FontTheme.headlineLarge.copyWith(
+                      color: BaseColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Masuk untuk mengelola proyek dan pengalamanmu',
+                    textAlign: TextAlign.center,
+                    style: FontTheme.bodyMedium.copyWith(
+                      color: BaseColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: BaseColors.surface,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: BaseColors.border),
+                      boxShadow: [
+                        BoxShadow(
+                          color: BaseColors.primary.withValues(alpha: 0.06),
+                          blurRadius: 24,
+                          offset: const Offset(0, 12),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextFormField(
+                          decoration: _fieldDecoration(
+                            label: 'Username',
+                            icon: Icons.person_outline_rounded,
+                          ),
+                          onChanged: (value) => _username = value,
+                          validator: (value) {
+                            if (value == null || value.isEmpty) {
+                              return 'Username cannot be empty!';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          obscureText: _obscurePassword,
+                          decoration: _fieldDecoration(
+                            label: 'Password',
+                            icon: Icons.lock_outline_rounded,
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_off_rounded
+                                    : Icons.visibility_rounded,
+                                color: BaseColors.textSecondary,
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  _obscurePassword = !_obscurePassword;
+                                });
+                              },
+                            ),
+                          ),
+                          onChanged: (value) => _password = value,
+                          validator: (value) {
+                            if (value == null || value.isEmpty) {
+                              return 'Password cannot be empty!';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 24),
+                        SizedBox(
+                          height: 52,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: BaseColors.primary,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: _isSubmitting ? null : _submit,
+                            child: _isSubmitting
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(Icons.login_rounded, size: 20),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'Login',
+                                        style: FontTheme.titleMedium.copyWith(
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+Bash Regenerate json_serializable code
+IN
+dart run build_runner build --delete-conflicting-outputs 2>&1 | tail -n 30
+
+OUT
+W These options have been removed and were ignored: --delete-conflicting-outputs
+  0s json_serializable on 32 inputs; lib/app.dart
+  6s json_serializable on 32 inputs: 1 no-op; spent 5s analyzing; lib/config.dart
+  7s json_serializable on 32 inputs: 6 skipped, 1 same, 25 no-op; spent 6s analyzing
+  0s source_gen:combining_builder on 32 inputs; lib/app.dart
+  0s source_gen:combining_builder on 32 inputs: 27 skipped, 1 same, 4 no-op
+  Built with build_runner/aot in 9s; wrote 2 outputs.
+Bash Format lib and test directories
+IN
+dart format lib test --set-exit-if-changed 2>&1 | tail -n 50
+
+OUT
+Formatted lib\features\experiences\pages\experience_list_page.dart
+Formatted lib\features\projects\pages\project_list_page.dart
+Formatted 34 files (2 changed) in 0.22 seconds.
+That's just dart format auto-reformatting the two files I wrote — expected, not an external change.
+
+Bash Run static analysis
+IN
+flutter analyze 2>&1 | tail -n 60
+
+OUT
+Analyzing portfolio_mobile...                                   
+No issues found! (ran in 38.4s)
+Bash Run full test suite
+IN
+flutter test 2>&1 | tail -n 100
+
+OUT
+00:00 +0: loading c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart
+00:00 +0: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/auth_state_test.dart: AuthState login stores the obtained token and notifies listeners
+00:00 +1: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/auth_state_test.dart: AuthState login stores the obtained token and notifies listeners
+00:00 +2: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.getProjects throws ApiException on a non-2xx response
+00:00 +3: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/auth_state_test.dart: AuthState login throws ApiException on invalid credentials
+00:00 +4: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.createProject sends a POST with the token header and the serialized project
+00:00 +5: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.createProject sends a POST with the token header and the serialized project
+00:00 +6: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.createProject sends a POST with the token header and the serialized project
+00:00 +7: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.createProject throws ApiException with the status code on failure
+00:00 +8: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.obtainToken returns the token from a successful login
+00:00 +9: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.getExperiences parses a list of experiences from a 200 response
+00:00 +10: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.getExperiences throws ApiException on a non-2xx response
+00:00 +11: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.createExperience sends a POST with the token header and the serialized experience
+00:00 +12: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.createExperience throws ApiException with the status code on failure
+00:00 +13: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/api_client_test.dart: ApiClient.logout sends the Authorization header to the logout endpoint
+00:00 +14: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_detail_page_test.dart: ExperienceDetailPage shows all fields for an ongoing experience
+00:01 +15: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage renders all fields with the default category selected
+00:01 +16: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage renders all fields with the default category selected
+00:02 +17: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_list_page_test.dart: ExperienceListPage shows experiences and navigates to the detail page on tap
+00:02 +18: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_list_page_test.dart: ExperienceListPage shows experiences and navigates to the detail page on tap
+00:02 +19: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer shows the header and all menu items
+00:02 +20: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer shows the header and all menu items
+00:02 +21: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer shows the header and all menu items
+00:03 +22: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/login_page_test.dart: LoginPage shows validation errors when fields are empty
+00:03 +23: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/login_page_test.dart: LoginPage shows validation errors when fields are empty
+00:03 +24: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage shows validation errors when required fields are empty
+00:03 +25: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage shows validation errors when required fields are empty
+00:03 +26: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_list_page_test.dart: ProjectListPage shows projects and navigates to the detail page on tap
+00:03 +27: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_list_page_test.dart: ProjectListPage shows projects and navigates to the detail page on tap
+00:03 +28: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/widget_test.dart: Home page shows profile info and menu actions
+00:03 +29: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/widget_test.dart: Home page shows profile info and menu actions
+00:03 +30: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/widget_test.dart: Home page shows profile info and menu actions
+00:04 +31: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/widget_test.dart: Home page shows profile info and menu actions
+00:04 +32: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/widget_test.dart: Home page shows profile info and menu actions
+00:04 +33: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/widget_test.dart: Home page shows profile info and menu actions
+00:04 +34: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage redirects to LoginPage when not authenticated
+00:04 +35: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage submits successfully when logged in and shows a summary dialog, then allows adding another
+00:04 +36: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer tapping "Add Project" while logged in navigates to ProjectFormPage
+00:04 +37: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage submits successfully when logged in and shows a summary dialog
+00:05 +38: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage allows an empty thumbnail since it is optional, then navigates to the experience list
+00:05 +39: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage allows an empty thumbnail since it is optional, then navigates to the experience list
+00:05 +40: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage shows a SnackBar when the server rejects the request
+00:05 +41: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage shows a SnackBar when the server rejects the request
+00:05 +42: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/project_form_test.dart: ProjectFormPage shows a SnackBar when the server rejects the request
+00:05 +43: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer tapping "Add Experience" while logged in navigates to ExperienceFormPage
+00:05 +44: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage picking an ended-at date shows it and allows clearing it
+00:05 +45: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/experience_form_test.dart: ExperienceFormPage picking an ended-at date shows it and allows clearing it
+00:06 +46: c:/Users/mzida_yqzansz/Projects/academic/pbp/portfolio_mobile/test/left_drawer_test.dart: LeftDrawer shows "Logout" and tapping it clears the session
+00:06 +47: All tests passed!
+Bash Check working tree status
+IN
+git status --porcelain
+
+OUT
+ M lib/features/auth/pages/login_page.dart
+ M lib/features/experiences/models/experience.dart
+ M lib/features/experiences/pages/experience_detail_page.dart
+ M lib/features/experiences/pages/experience_list_page.dart
+ M lib/features/projects/pages/project_detail_page.dart
+ M lib/features/projects/pages/project_list_page.dart
+Bash Show recent commit history
+IN
+git log --oneline -8
+
+OUT
+86aa554 docs: complete IA9 reflective questions
+65b10f4 ci: revamp main workflow and impelement new tests for experience coverage
+825e6b2 test: update test cases to fit new implementations
+2b30aae feat: implement wiring experience form to the backend
+2731cab feat: wire app to the DRF experience API
+2797e37 feat: add experience model in accordance to the responding DRF model
+244911f ci: add code generation to the web deployment workflow; implement base URL variable in APK building and web deployment workflow
+b5efcd4 fix: declare home page class as const
+Good — confirmed, you already committed the CI/docs work yourself (65b10f4, 86aa554). Only the UI polish is pending now.
+
+Semua sudah selesai dan lolos flutter analyze + flutter test (47 test). Yang aku ubah:
+
+Login: tanpa AppBar berwarna, ada avatar ikon bulat, judul "Welcome Back", form dalam card putih rounded dengan ikon prefix (person/lock) dan toggle show/hide password, tombol Login full-width dengan ikon.
+Experience & Project list: tiap item sekarang pakai thumbnail kotak rounded di kiri (menampilkan gambar network kalau ada, fallback ikon kalau kosong — ini yang sebelumnya tidak kelihatan sama sekali), judul tebal, pill kategori/tech-stack berwarna, status "Ongoing/Ended" untuk experience, serta empty/error state dengan ikon besar.
+Experience & Project detail: header kini SliverAppBar dengan foto cover besar (atau gradient + ikon kalau tidak ada thumbnail) yang collapse saat scroll, chip untuk kategori/tech-stack dan status, kartu "Description" terpisah. Project detail juga punya baris "Project URL" yang bisa diketuk untuk copy ke clipboard.
+Menambahkan getter categoryLabel & isCurrentlyOngoing di model Experience supaya list dan detail page tidak duplikasi mapping kategori.
+Semua string yang dites ('Username', 'No experiences found.', 'Category: Internship', 'Status: Ongoing', dll) tetap sama persis sehingga test lama tidak perlu diubah.
+
+Berikutnya, kalau mau aku jalankan di emulator/browser untuk cek visual langsung, atau langsung commit perubahan ini?

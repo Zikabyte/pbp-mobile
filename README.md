@@ -240,12 +240,13 @@ AI digunakan hanya untuk styling dan writing widget testing. Kerangka `core/them
 
 ##### Tools yang Digunakan
 
-- Claude Code: digunakan untuk penulisan test.
+- Claude Code: digunakan untuk penulisan test, debugging, dan revisi styling.
   > Catatan: Log penggunaan Claude Code disediakan di folder `logs/`
 
 ##### Bagian Spesifik yang Dibantu AI
 
 1. Widget test dan unit test tambahan untuk fitur Experience (`experience_list_page_test.dart`, `experience_detail_page_test.dart`, serta penambahan kasus di `api_client_test.dart`)
+2. Revisi styling interface login, experience, dan projects
 
 ##### Strategi Prompting
 
