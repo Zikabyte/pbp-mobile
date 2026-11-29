@@ -1,16 +1,30 @@
-// Widget tests for ExperienceFormPage: field rendering, validation,
-// the optional "ended at" date picker, and the success dialog flow.
+// Widget tests for ExperienceFormPage: field rendering, validation, the
+// login guard on submit, the optional "ended at" date picker, and a
+// successful create flow against a fake backend.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:portfolio_mobile/features/auth/pages/login_page.dart';
 import 'package:portfolio_mobile/features/experiences/pages/experience_form.dart';
+import 'package:portfolio_mobile/features/experiences/pages/experience_list_page.dart';
 
 import 'test_helpers.dart';
 
 void main() {
-  Future<void> pumpForm(WidgetTester tester) async {
-    await tester.pumpWidget(wrapWithProviders(const ExperienceFormPage()));
+  Future<void> pumpForm(
+    WidgetTester tester, {
+    http.Client? client,
+    String? initialToken,
+  }) async {
+    await tester.pumpWidget(
+      wrapWithProviders(
+        const ExperienceFormPage(),
+        client: client,
+        initialToken: initialToken,
+      ),
+    );
   }
 
   group('ExperienceFormPage', () {
@@ -76,10 +90,46 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     });
 
+    testWidgets('redirects to LoginPage when not authenticated', (
+      WidgetTester tester,
+    ) async {
+      await pumpForm(tester);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
+        'Software Engineer Intern',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Deskripsi Pengalaman').first,
+        'Worked on the mobile app.',
+      );
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginPage), findsOneWidget);
+    });
+
     testWidgets(
-      'submits successfully and shows a summary dialog, then resets the form',
+      'submits successfully when logged in and shows a summary dialog, '
+      'then allows adding another',
       (WidgetTester tester) async {
-        await pumpForm(tester);
+        final client = MockClient((request) async {
+          if (request.method == 'POST') {
+            return http.Response(
+              '{"id": "uuid-1", "title": "Software Engineer Intern", '
+              '"description": "Worked on the mobile app.", '
+              '"category": "full-time", '
+              '"thumbnail": "https://example.com/thumbnail.png", '
+              '"started_at": "2024-01-01", "ended_at": null, '
+              '"is_ongoing": true}',
+              201,
+            );
+          }
+          return http.Response('[]', 200);
+        });
+
+        await pumpForm(tester, client: client, initialToken: 'test-token');
 
         await tester.enterText(
           find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
@@ -95,7 +145,7 @@ void main() {
         );
 
         await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         expect(find.text('Pengalaman berhasil ditambahkan!'), findsOneWidget);
         expect(find.text('Judul: Software Engineer Intern'), findsOneWidget);
@@ -110,8 +160,8 @@ void main() {
         );
         expect(find.text('Status: Masih berlangsung'), findsOneWidget);
 
-        await tester.tap(find.widgetWithText(TextButton, 'OK'));
-        await tester.pump();
+        await tester.tap(find.widgetWithText(TextButton, 'Tambah Lagi'));
+        await tester.pumpAndSettle();
 
         expect(find.byType(AlertDialog), findsNothing);
         expect(
@@ -121,25 +171,77 @@ void main() {
       },
     );
 
-    testWidgets('allows an empty thumbnail since it is optional', (
+    testWidgets(
+      'allows an empty thumbnail since it is optional, then navigates to '
+      'the experience list',
+      (WidgetTester tester) async {
+        final client = MockClient((request) async {
+          if (request.method == 'POST') {
+            return http.Response(
+              '{"id": "uuid-2", "title": "Research Assistant", '
+              '"description": "Helped with data analysis.", '
+              '"category": "full-time", "thumbnail": "", '
+              '"started_at": "2024-01-01", "ended_at": null, '
+              '"is_ongoing": true}',
+              201,
+            );
+          }
+          return http.Response('[]', 200);
+        });
+
+        await pumpForm(tester, client: client, initialToken: 'test-token');
+
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
+          'Research Assistant',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Deskripsi Pengalaman').first,
+          'Helped with data analysis.',
+        );
+
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pengalaman berhasil ditambahkan!'), findsOneWidget);
+        expect(find.text('Thumbnail: -'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(TextButton, 'Lihat Daftar'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ExperienceListPage), findsOneWidget);
+        expect(find.byType(ExperienceFormPage), findsNothing);
+      },
+    );
+
+    testWidgets('shows a SnackBar when the server rejects the request', (
       WidgetTester tester,
     ) async {
-      await pumpForm(tester);
+      final client = MockClient((request) async {
+        if (request.method == 'POST') {
+          return http.Response('{"detail": "Forbidden"}', 403);
+        }
+        return http.Response('[]', 200);
+      });
+
+      await pumpForm(tester, client: client, initialToken: 'test-token');
 
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Judul Pengalaman').first,
-        'Research Assistant',
+        'Software Engineer Intern',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Deskripsi Pengalaman').first,
-        'Helped with data analysis.',
+        'Worked on the mobile app.',
       );
 
       await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
-      await tester.pump();
+      await tester.pumpAndSettle();
 
-      expect(find.text('Pengalaman berhasil ditambahkan!'), findsOneWidget);
-      expect(find.text('Thumbnail: -'), findsOneWidget);
+      expect(
+        find.textContaining('Gagal menyimpan pengalaman (403)'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('picking an ended-at date shows it and allows clearing it', (
